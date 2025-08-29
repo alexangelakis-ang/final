@@ -9,27 +9,28 @@ fit_ibpf <- function(cases, covar, v_by_g, dt = 1/365, m_U = 10,
   require(spatPomp); require(pomp); require(dplyr);
   require(tidyr); require(foreach); require(doParallel); require(doRNG);
   require(reshape2); require(ggplot2); require(rBeta2009)
-  
+
   # Register parallel backend
   registerDoParallel(cores)
 
-  
+
   # Subset data for units 1 and 2 if needed
   cases <- subset(cases, villcode %in% c(1:m_U))
   covar <- subset(covar, villcode %in% c(1:m_U))
   v_by_g <- v_by_g[1:m_U, 1:m_U]
-  
+
   # Build the pomp object and parameter sets
-  statpo <- malaria_model1(m_U, dt)
+  statpo <- malaria_model1(m_U, dt,cases=cases,covar=covar)
+
   parameters <- build_malaria_parameters(m_U, Nreps_global, paramnumberperunit,
                                          malaria_box, malaria_box1)
   param     <- parameters$param
   h_rw.sd1  <- parameters$h_rw.sd
-  
+
   # Initial filters for sanity
   m_pf <- pfilter(statpo, Np = 20, params = param[1, ])
   message("Initial logLik pfilter: ", logLik(m_pf))
-  
+
   # Run global ibpf across initial parameter rows
   Global_ibpf <- foreach(
     i = 1:Nreps_global,
@@ -48,7 +49,7 @@ fit_ibpf <- function(cases, covar, v_by_g, dt = 1/365, m_U = 10,
          cooling.fraction.50 = cooling.fraction.50,
          block_size     = 1)
   }
-  
+
   # Extract parameter estimates
   ibpf_params <- t(sapply(Global_ibpf, coef))
   colnames(ibpf_params) <- colnames(param)
@@ -60,7 +61,7 @@ fit_ibpf <- function(cases, covar, v_by_g, dt = 1/365, m_U = 10,
       )
     }
   }
-  
+
   K1 <- nrow(ibpf_params)
   # Evaluate log-likelihoods via block pfilter
   likMat <- foreach(
@@ -74,31 +75,31 @@ fit_ibpf <- function(cases, covar, v_by_g, dt = 1/365, m_U = 10,
       block_size = 1
     )@block.cond.loglik, 1, sum)
   }
-  
+
   pfilterLikes <- data.frame(
     "ll" = rep(0, m_U*K1),
     "which" = rep(1:K1, each = m_U)
   )
-  
-  
+
+
   pfilterLikes$ll <- rowSums(likMat)  # Faster
-  
+
   ibpf_logLik <- pfilterLikes %>%
     dplyr::group_by(which) %>%
     dplyr::summarize(logLik = logmeanexp(ll),
                      se = logmeanexp(ll, se = TRUE)[2])
-  
+
   search1_results <- list()
   search1_results$logLiks <- ibpf_logLik
   search1_results$params <- ibpf_params
   search1_results$traces <- lapply(Global_ibpf, function(x) x@traces[, c('loglik', names(h_rw.sd1@call)[-1])])
-  
-  
+
+
   lik12<-search1_results$logLiks
   a<-search1_results$traces
   a<-a%>% melt()
 
-  
+
   un<-which(a[a$iteration==(Nbpf-1) & a$variable=="loglik",]$value>lik12$logLik[Nplot])
   b=a[a$L1 %in% un,]
 
@@ -108,13 +109,13 @@ fit_ibpf <- function(cases, covar, v_by_g, dt = 1/365, m_U = 10,
     geom_line()+
     guides(color=FALSE)+
     facet_wrap(~variable,scales="free_y",ncol=2)
-  
+
   # Final result dataframe
   lik12<-as.data.frame(lik12)
   result <- data.frame(logLik=as.numeric(lik12[,2]),logLik_se=as.numeric(lik12[,3]),
                        t(sapply(Global_ibpf,coef)))
-  
+
   result=arrange(result,-logLik)
-  
+
   return(list(plot = b_plot, result = result))
 }

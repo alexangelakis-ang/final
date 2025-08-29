@@ -8,9 +8,9 @@ statpo_pred <- malaria_model1(m_U, dt,cases=cases111,covar=covarnew1)
 
 
 params<-res$result[1,3:262]
-coef(statpo) <- params
+coef(statpo_pred) <- params
 pfout<- bpfilter(
-  statpo, Np = 5000,
+  statpo_pred, Np = 5000,
   block_size = 1,save_states=TRUE
 )
 
